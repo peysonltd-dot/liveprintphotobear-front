@@ -376,6 +376,8 @@
             const captureTimerRef = useRef(null);
             const cameraAttemptRef = useRef(0);
             const [isSubmitting, setIsSubmitting] = useState(false);
+            const [ticketNeedsCheck, setTicketNeedsCheck] = useState(false);
+            const submitLock = useRef(false);
             const [stream, setStream] = useState(null);
             const [returnCountdown, setReturnCountdown] = useState(20);
 
@@ -458,7 +460,9 @@
             };
 
             const finalizeChoice = async () => {
-                if (!selectedChoice) return;
+                if (!selectedChoice || submitLock.current) return;
+                submitLock.current = true;
+                setTicketNeedsCheck(false);
                 setIsSubmitting(true);
 
                 try {
@@ -469,10 +473,12 @@
                     });
                     const data = await response.json();
                     if (!response.ok || !data.success) throw new Error(data.error || '送出失敗');
+                    setTicketNeedsCheck(data.ticketNeedsCheck === true);
                 } catch(e) {
                     console.error("回傳選擇失敗", e);
                     alert(lang === "zh" ? "尚未送出成功，請重試：" + e.message : "Submission failed. Please try again.");
                     setIsSubmitting(false);
+                    submitLock.current = false;
                     return;
                 }
 
@@ -482,6 +488,9 @@
             };
 
             const handleCancelAndGoHome = () => {
+                if (submitLock.current && isSubmitting) return;
+                submitLock.current = false;
+                setTicketNeedsCheck(false);
                 cameraAttemptRef.current++;
                 if (monitorRef.current) monitorRef.current.stop();
                 if (requestRef.current) { requestRef.current.abort(); requestRef.current = null; }
@@ -697,6 +706,7 @@
 
                                 </div>
 
+                                {ticketNeedsCheck && <p role="status" className="text-lg font-bold mb-4">{lang === 'zh' ? '選圖已儲存，出票尚未確認，請出示此號碼洽工作人員。' : lang === 'jp' ? '選択は保存されました。番号をスタッフに見せ、整理券をご確認ください。' : 'Your choice is saved. Please show this number to our staff to check your ticket.'}</p>}
                                 <div className="kiosk-return-actions">
                                 <div className="flex items-center justify-center gap-3 text-ai-cyan text-sm sm:text-xl font-bold tracking-widest bg-ai-cyan/10 px-6 py-3.5 rounded-full border border-ai-cyan/30 shadow-inner">
                                     <i className="fa-solid fa-spinner animate-spin text-lg sm:text-xl"></i>
@@ -763,6 +773,7 @@
     </script>
 </body>
 </html>
+
 
 
 

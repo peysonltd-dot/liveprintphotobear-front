@@ -134,6 +134,7 @@
                         <p class="text-cyan-300 font-bold mt-5">請依現場工作人員指示領取</p>
                     </div>
                 </div>
+                <p id="ticket-warning" hidden role="status" class="mt-4 text-lg font-bold">選圖已儲存，出票尚未確認，請出示此號碼洽工作人員。</p>
                 <div class="mt-6 flex flex-wrap gap-6 items-center justify-center text-slate-400">
                     <div><span id="return-count">20</span>秒後自動返回首頁</div>
                     <button id="completed-home-btn" class="primary rounded-2xl px-8 py-4 font-bold">返回首頁</button>
@@ -280,7 +281,8 @@
             const btn = document.getElementById("submit-choice-btn");
             btn.disabled = true; btn.textContent = "正在送出…";
             try {
-                await api(`/api/choice/${encodeURIComponent(state.taskId)}`, { method:"POST", headers:{"Content-Type":"application/json","X-Task-Token":state.taskToken}, body:JSON.stringify({ choice:state.selectedChoice }) });
+                const receipt = await api(`/api/choice/${encodeURIComponent(state.taskId)}`, { method:"POST", headers:{"Content-Type":"application/json","X-Task-Token":state.taskToken}, body:JSON.stringify({ choice:state.selectedChoice }) });
+                document.getElementById("ticket-warning").hidden = !receipt.ticketNeedsCheck;
                 document.getElementById("final-image").src = state.selectedChoice === "A" ? state.resultA : state.resultB;
                 document.getElementById("final-task-number").textContent = `#${state.taskId}`;
                 showStep("completed");
@@ -314,6 +316,7 @@
     </script>
 </body>
 </html>
+
 
 
 

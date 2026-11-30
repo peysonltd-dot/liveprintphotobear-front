@@ -110,6 +110,7 @@
         <div id="front-mode-status" class="mt-3 text-xs text-slate-500">正在讀取目前設定…</div>
     </section>
 
+    <p id="printer-status" class="max-w-7xl mx-auto mb-4 text-sm text-cyan-300" role="status"></p>
     <main class="max-w-7xl mx-auto">
         <div id="tasks-container" class="grid grid-cols-1 gap-6 transition-all duration-500"></div>
     </main>
@@ -126,6 +127,17 @@
             qr_upload: '手機掃碼上傳',
             maintenance: '維護／暫停使用'
         };
+
+        const TICKET_LABELS = { accepted:'號碼票已送至出票服務', pending:'出票結果待核對，請勿直接重送', unconfirmed:'出票未確認，請核對實機', disabled:'此筆未啟用出票', not_requested:'此筆未要求出票' };
+        async function loadPrinterConfig() {
+            const el = document.getElementById('printer-status');
+            try {
+                const res = await PeysonAdmin.request(`${API_BASE_URL}/api/admin/printer-config`, { cache:'no-store' });
+                const data = await res.json();
+                if (!res.ok || !data.success) throw new Error('讀取失敗');
+                el.textContent = !data.enabled ? '自動出票：未啟用' : !data.configured ? '自動出票：設備設定尚未完成' : `自動出票：已啟用｜設備末四碼 ${data.deviceSuffix}｜${data.title}`;
+            } catch (_) { el.textContent = '出票設定暫時無法讀取'; }
+        }
 
         async function loadFrontMode() {
             const status = document.getElementById('front-mode-status');
@@ -663,6 +675,7 @@
                             <span class="text-[10px] font-mono tracking-widest text-cyan-400 block font-bold">QUEUE NO</span>
                             <span class="text-4xl font-black text-white font-mono glow-text">#${task.id}</span>
                             <div class="text-[9px] text-slate-500 font-mono mt-1">${task.createdAt || '--:--'}</div>
+                            <div class="mt-2 text-xs font-bold text-amber-300">${TICKET_LABELS[task.ticketStatus] || ''}</div>
                             <div class="mt-1 text-[9px] font-bold ${task.entryMode === 'qr_upload' ? 'text-fuchsia-400' : 'text-cyan-500'}">${task.entryMode === 'qr_upload' ? '手機上傳' : '機台拍照'}</div>
                         </div>
                         <div class="text-center relative w-full mt-1">
@@ -775,11 +788,13 @@
         document.getElementById('kiosk-link').href = `${kioskBasePath}kiosk.html`;
         PeysonAdmin.ready().then(() => {
             loadFrontMode();
+            loadPrinterConfig();
             fetchAllTasks();
             setInterval(fetchAllTasks, 3200);
         });
     </script>
 </body>
 </html>
+
 
 
