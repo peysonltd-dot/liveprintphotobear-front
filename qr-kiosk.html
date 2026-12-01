@@ -158,6 +158,7 @@
         const progressUI = TourismProgress.mount(document.getElementById('tourism-progress'));
         let generationMonitor = null;
         let generationEpoch = 0;
+        let sessionPollPending = false;
         const steps = ["home","scan","preview","generating","choice","completed","error"];
 
         function showStep(name) {
@@ -228,9 +229,15 @@
             } catch (error) { showError(`建立QR Code失敗：${error.message}`); }
         }
         async function checkSession() {
-            if (!state.sessionId) return;
+            if (!state.sessionId || sessionPollPending || document.hidden) return;
+            sessionPollPending = true;
+            const sessionId = state.sessionId;
+            const epoch = generationEpoch;
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 15000);
             try {
-                const data = await api(`/api/qr-session/${encodeURIComponent(state.sessionId)}?includeImage=1`);
+                const data = await api(`/api/qr-session/${encodeURIComponent(sessionId)}?includeImage=1`, { signal: controller.signal });
+                if (sessionId !== state.sessionId || epoch !== generationEpoch) return;
                 if (data.status === "photo_ready" && data.sourceImage) {
                     clearTimers();
                     document.getElementById("source-preview").src = data.sourceImage;
@@ -239,7 +246,10 @@
                     showError("QR Code已過期，請重新開始。");
                 }
             } catch (error) {
-                document.getElementById("scan-status").textContent = "網路暫時不穩，正在重新連線…";
+                if (sessionId === state.sessionId && epoch === generationEpoch) document.getElementById("scan-status").textContent = "網路暫時不穩，正在重新連線…";
+            } finally {
+                clearTimeout(timeout);
+                sessionPollPending = false;
             }
         }
         async function startGeneration() {

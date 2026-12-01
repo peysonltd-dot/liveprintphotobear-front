@@ -537,6 +537,21 @@
         let activeImageRequests = 0;
         let renderTimer = null;
         let taskPollPending = false;
+        const TASK_PAGE_SIZE = 50;
+        let visibleTaskLimit = TASK_PAGE_SIZE;
+        function visibleTasks() {
+            return Object.values(localTasksCache).sort((a,b) => Number(b.id)-Number(a.id)).slice(0,visibleTaskLimit);
+        }
+        function loadVisibleTaskImages() {
+            visibleTasks().forEach(t => {
+                if ((t.hasResultImageA && !t.resultImageA) || (t.hasResultImageB && !t.resultImageB)) fetchResultImageIncrementally(t.id);
+            });
+        }
+        function loadMoreTasks() {
+            visibleTaskLimit += TASK_PAGE_SIZE;
+            renderTasks(Object.values(localTasksCache));
+            loadVisibleTaskImages();
+        }
         function requestTaskRender() {
             if (renderTimer !== null) return;
             renderTimer = setTimeout(() => {
@@ -563,10 +578,14 @@
         function fetchSourceImageIncrementally(taskId) { enqueueTaskImage(taskId, 'source'); }
         function fetchResultImageIncrementally(taskId) { enqueueTaskImage(taskId, 'result'); }
         function pumpImageQueue() {
-            if (downloadJobs.size) return;
+            if (downloadJobs.size || document.hidden) return;
             imageQueue.sort((a, b) => b.taskId.localeCompare(a.taskId) || (a.kind === 'result' ? -1 : 1));
             while (activeImageRequests < 3 && imageQueue.length) {
                 const item = imageQueue.shift();
+                if (!visibleTasks().some(t => t.id === item.taskId)) {
+                    queuedImages.delete(item.key);
+                    continue;
+                }
                 activeImageRequests++;
                 const path = item.kind === 'source' ? 'task-source-image' : 'task-result-images';
                 readAdminJson(`${API_BASE_URL}/api/admin/${path}/${item.taskId}`).then(data => {
@@ -588,7 +607,7 @@
         }
 
         async function fetchAllTasks() {
-            if (taskPollPending) return;
+            if (taskPollPending || document.hidden) return;
             taskPollPending = true;
             try {
                 const data = await readAdminJson(`${API_BASE_URL}/api/admin/all-tasks?lightweight=true`);
@@ -610,13 +629,12 @@
                         
                         localTasksCache[t.id] = t; 
 
-                        if (t.hasSourceImage && !localTasksCache[t.id].sourceImage) fetchSourceImageIncrementally(t.id);
-                        if ((t.hasResultImageA && !localTasksCache[t.id].resultImageA) || (t.hasResultImageB && !localTasksCache[t.id].resultImageB)) {
-                            fetchResultImageIncrementally(t.id);
-                        }
+                        // Original photos are fetched only when requested.
+                        
                     });
 
                     renderTasks(Object.values(localTasksCache).sort((a, b) => b.id.localeCompare(a.id)));
+                    loadVisibleTaskImages();
                     if (hasNewOrder) triggerNewOrderAlert();
                 }
             } catch (e) { console.warn('訂單同步暫時失敗，稍後重試', e); }
@@ -628,12 +646,15 @@
             if (activeEl && (activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT')) return;
 
             const container = document.getElementById('tasks-container');
-            if (tasks.length === 0) { 
+            if (tasks.length === 0) {
+                delete container.dataset.renderedMarkup; 
                 container.innerHTML = `<div class="text-center py-12 text-slate-500 border border-dashed border-slate-800 rounded-2xl w-full">尚無排隊訂單</div>`; 
                 return; 
             }
 
-            container.innerHTML = tasks.map(task => {
+            const total = tasks.length;
+            tasks = [...tasks].sort((a,b) => Number(b.id)-Number(a.id)).slice(0,visibleTaskLimit);
+            const nextMarkup = tasks.map(task => {
                 const currentStatus = task.processStatus || '製作中';
                 const currentRemark = String(task.remark || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -645,7 +666,7 @@
                 const finalResultHtml = task.chosenDesign ? (
                     chosenImgSrc ? `
                         <span class="text-[10px] font-bold text-emerald-400 mb-1 text-center w-full block font-sans"><i class="fa-solid fa-trophy mr-1 text-emerald-400"></i> 客人已選: ${task.chosenDesign} 款</span>
-                        <img src="${chosenImgSrc}" class="w-24 h-24 object-cover rounded-xl border-2 border-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.25)] mx-auto" />
+                        <img loading="lazy" decoding="async" src="${chosenImgSrc}" class="w-24 h-24 object-cover rounded-xl border-2 border-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.25)] mx-auto" />
                         <div class="grid grid-cols-2 gap-2 mt-2">
                             <button data-download-key="original:${task.id}" data-download-label="原圖" onclick="downloadOriginal('${chosenImgSrc}', '${task.id}', event)" class="bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold py-2 px-2 rounded-lg text-[11px] transition-all flex items-center justify-center gap-1 border border-slate-600">
                                 <i class="fa-solid fa-download"></i> 原圖
@@ -680,17 +701,17 @@
                         </div>
                         <div class="text-center relative w-full mt-1">
                             ${task.sourceImage ? `
-                                <img src="${task.sourceImage}" class="w-20 h-20 mx-auto object-cover rounded-xl border border-slate-700 bg-black shadow-inner" />
+                                <img loading="lazy" decoding="async" src="${task.sourceImage}" class="w-20 h-20 mx-auto object-cover rounded-xl border border-slate-700 bg-black shadow-inner" />
                                 <button onclick="downloadSourceImage('${task.id}')" class="w-full mt-2 bg-slate-800 hover:bg-slate-700 text-cyan-400 font-bold py-1.5 px-2 rounded-lg text-[10px] transition-all flex items-center justify-center gap-1">
                                     <i class="fa-solid fa-download"></i> 下載原照
                                 </button>
                             ` : `
                                 <div class="w-20 h-20 rounded-xl border border-dashed border-slate-700 bg-black flex flex-col items-center justify-center text-slate-500 mx-auto">
-                                    <i class="fa-solid fa-spinner animate-spin text-lg mb-1"></i>
-                                    <span class="text-[9px]">增量傳輸...</span>
+                                    <i class="fa-solid fa-image text-lg mb-1"></i>
+                                    <span class="text-[9px]">原照按需載入</span>
                                 </div>
-                                <button disabled class="w-full mt-2 bg-slate-900 text-slate-600 font-bold py-1.5 px-2 rounded-lg text-[10px] cursor-not-allowed">
-                                    等待原照
+                                <button onclick="fetchSourceImageIncrementally('${task.id}')" class="w-full mt-2 bg-slate-800 text-cyan-400 font-bold py-1.5 px-2 rounded-lg text-[10px]">
+                                    載入原照
                                 </button>
                             `}
                         </div>
@@ -761,7 +782,11 @@
                     </div>
                 </div>
                 `;
-            }).join('');
+            }).join('') + (total > visibleTaskLimit ? '<button onclick="loadMoreTasks()" class="w-full py-4 text-cyan-300">載入較早的 50 筆訂單</button>' : '');
+            if (container.dataset.renderedMarkup !== nextMarkup) {
+                container.innerHTML = nextMarkup;
+                container.dataset.renderedMarkup = nextMarkup;
+            }
             updateDownloadButtons();
         }
 
@@ -784,13 +809,16 @@
             if (files.length > 0 && files[0].type.indexOf("image") !== -1) handleImageFileInject(files[0], taskId, type);
         }
 
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) { fetchAllTasks(); pumpImageQueue(); }
+        });
         const kioskBasePath = window.location.origin + window.location.pathname.replace(/\/[^\/]*$/, '/');
         document.getElementById('kiosk-link').href = `${kioskBasePath}kiosk.html`;
         PeysonAdmin.ready().then(() => {
             loadFrontMode();
             loadPrinterConfig();
             fetchAllTasks();
-            setInterval(fetchAllTasks, 3200);
+            setInterval(fetchAllTasks, 5000);
         });
     </script>
 </body>
